@@ -1,6 +1,7 @@
 import mysql from 'mysql2/promise';
 import dotenv from 'dotenv';
 import path from 'path';
+import fs from 'fs';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -12,14 +13,58 @@ dotenv.config();
 
 let pool = null;
 
+function cleanVal(v) {
+  if (!v || typeof v !== 'string') return v;
+  return v.split('#')[0].replace(/^["']|["']$/g, '').trim();
+}
+
 export function getPool() {
   if (pool) return pool;
 
-  let dbUrl = process.env.DATABASE_URL;
+  const rawUser = cleanVal(process.env.DB_USER);
+  const rawPassword = cleanVal(process.env.DB_PASSWORD);
+  const rawDatabase = cleanVal(process.env.DB_NAME);
+  const rawHost = cleanVal(process.env.DB_HOST) || '127.0.0.1';
+  const rawPort = parseInt(cleanVal(process.env.DB_PORT) || '3306', 10);
+  let rawSocket = cleanVal(process.env.DB_SOCKET);
 
+  // Check known socket locations on Linux / cPanel
+  if (!rawSocket || !fs.existsSync(rawSocket)) {
+    const candidates = ['/var/lib/mysql/mysql.sock', '/tmp/mysql.sock', '/var/run/mysqld/mysqld.sock'];
+    for (const c of candidates) {
+      if (fs.existsSync(c)) {
+        rawSocket = c;
+        break;
+      }
+    }
+  }
+
+  // 1. Try Unix Socket if socket file exists on disk
+  if (rawSocket && fs.existsSync(rawSocket) && rawUser && rawDatabase) {
+    try {
+      const socketConfig = {
+        user: rawUser,
+        password: rawPassword,
+        database: rawDatabase,
+        socketPath: rawSocket,
+        waitForConnections: true,
+        connectionLimit: 10,
+        queueLimit: 0,
+        enableKeepAlive: true,
+        connectTimeout: 5000,
+      };
+      console.log(`🔌 Connecting to MySQL via Unix Socket (${rawUser}@${rawSocket}/${rawDatabase})...`);
+      pool = mysql.createPool(socketConfig);
+      return pool;
+    } catch (e) {
+      console.warn('Unix socket pool creation failed, trying TCP fallback:', e.message);
+    }
+  }
+
+  // 2. DATABASE_URL format if provided
+  let dbUrl = cleanVal(process.env.DATABASE_URL);
   if (dbUrl && typeof dbUrl === 'string' && dbUrl.trim().length > 0) {
-    // Replace localhost with 127.0.0.1 to avoid Node 20 IPv6 (::1) lookup issues on cPanel
-    if (dbUrl.includes('@localhost')) {
+    if (dbUrl.includes('@localhost') && !dbUrl.includes('socketPath=')) {
       dbUrl = dbUrl.replace('@localhost', '@127.0.0.1');
     }
 
@@ -29,48 +74,32 @@ export function getPool() {
         waitForConnections: true,
         connectionLimit: 10,
         queueLimit: 0,
-        enableKeepAlive: true
+        enableKeepAlive: true,
+        connectTimeout: 5000,
       });
       console.log('✅ MySQL Pool connected via DATABASE_URL URI.');
       return pool;
     } catch (err) {
-      console.warn('⚠️ Could not connect via DATABASE_URL URI, trying parameter fallback:', err.message);
+      console.warn('⚠️ Could not connect via DATABASE_URL URI, trying TCP fallback:', err.message);
     }
   }
 
-  // Parameter-based connection
-  const host = process.env.DB_HOST;
-  const user = process.env.DB_USER;
-  const password = process.env.DB_PASSWORD;
-  const database = process.env.DB_NAME;
-  const port = parseInt(process.env.DB_PORT || '3306', 10);
-  const socketPath = process.env.DB_SOCKET;
-
-  if (!socketPath && (!host || !user || !database)) {
-    throw new Error('❌ MySQL configuration is missing in environment variables. Set DATABASE_URL or DB_HOST, DB_USER, DB_NAME, DB_PASSWORD in .env.');
-  }
-
-  const poolConfig = {
-    user,
-    password,
-    database,
+  // 3. TCP Fallback (127.0.0.1)
+  const tcpConfig = {
+    host: rawHost === 'localhost' ? '127.0.0.1' : rawHost,
+    port: rawPort,
+    user: rawUser,
+    password: rawPassword,
+    database: rawDatabase,
     waitForConnections: true,
     connectionLimit: 10,
     queueLimit: 0,
-    enableKeepAlive: true
+    enableKeepAlive: true,
+    connectTimeout: 5000,
   };
 
-  if (socketPath) {
-    poolConfig.socketPath = socketPath;
-    console.log(`🔌 Connecting to MySQL via Unix Socket (${user}@${socketPath}/${database})...`);
-  } else {
-    poolConfig.host = host;
-    poolConfig.port = port;
-    console.log(`🔌 Connecting to MySQL via TCP (${user}@${host}:${port}/${database})...`);
-  }
-
-  pool = mysql.createPool(poolConfig);
-
+  console.log(`🔌 Connecting to MySQL via TCP (${rawUser}@${tcpConfig.host}:${rawPort}/${rawDatabase})...`);
+  pool = mysql.createPool(tcpConfig);
   return pool;
 }
 
@@ -88,5 +117,5 @@ export async function queryOne(sql, params = []) {
 export default {
   getPool,
   query,
-  queryOne
+  queryOne,
 };

@@ -28,6 +28,7 @@ const UPLOADS_DIR = path.resolve(__dirname, 'uploads');
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
 const app = express();
+app.set('trust proxy', true);
 
 // Security & CORS
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' }, contentSecurityPolicy: false }));
@@ -44,6 +45,36 @@ app.use('/uploads', express.static(UPLOADS_DIR));
 // Health Check Endpoint (Instant 200 OK)
 app.get(['/api/health', '/health'], (req, res) => {
   res.json({ status: 'ok', service: 'ADMS Blast Active', time: new Date().toISOString() });
+});
+
+// Database Connection Diagnostic Endpoint
+app.get(['/api/test-db', '/test-db'], async (req, res) => {
+  try {
+    const { default: pool } = await import('./src/db.js');
+    const [rows] = await pool.getPool().query('SELECT 1 + 1 AS test, NOW() as serverTime');
+    let userCount = 0;
+    try {
+      const [u] = await pool.getPool().query('SELECT COUNT(*) as total FROM users');
+      userCount = u[0]?.total || 0;
+    } catch (_) {}
+
+    res.json({
+      success: true,
+      message: 'Koneksi database MySQL BERHASIL & AKTIF!',
+      database: process.env.DB_NAME,
+      userCount,
+      serverTime: rows[0]?.serverTime,
+    });
+  } catch (e) {
+    res.status(500).json({
+      success: false,
+      message: 'Gagal menghubungkan ke MySQL Database.',
+      error: e.message,
+      code: e.code,
+      errno: e.errno,
+      hint: 'Periksa DB_USER, DB_PASSWORD, DB_NAME, atau pastikan database sudah dibuat di cPanel MySQL.'
+    });
+  }
 });
 
 // Auto DB Init Endpoint

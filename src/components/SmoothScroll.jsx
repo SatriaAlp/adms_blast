@@ -42,9 +42,7 @@ export default function SmoothScroll({ children }) {
               duration: 1.2,
             });
           }
-        } catch (err) {
-          // Ignore invalid selector errors for hash routes like #/dashboard/...
-        }
+        } catch (_) {}
       }
     };
     document.addEventListener("click", handleAnchorClick);
@@ -97,9 +95,7 @@ export default function SmoothScroll({ children }) {
             }, 50);
             return;
           }
-        } catch (err) {
-          // Ignore invalid selector errors
-        }
+        } catch (_) {}
       }
       lenisRef.current.scrollTo(0, { immediate: true });
     }

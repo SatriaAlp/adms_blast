@@ -13,7 +13,11 @@ dist
 dist-ssr
 *.local
 *.zip
-.env
+.env*
+server/.env*
+server/sessions/*
+!server/sessions/.gitkeep
+temp_*
 
 # Editor directories and files
 .vscode/*
