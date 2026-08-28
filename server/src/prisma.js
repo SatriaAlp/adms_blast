@@ -1,4 +1,5 @@
 import pool from './db.js';
+import crypto from 'crypto';
 
 // Mapping camelCase model names to MySQL table names
 const TABLE_MAP = {
@@ -279,11 +280,17 @@ function createModelDelegate(modelName, conn = null) {
       const { data } = args;
       if (!data) throw new Error('Data argument required for create');
 
+      const createData = { ...data };
+      const nonIdTables = ['role_permissions', 'user_roles', 'contact_list_relations'];
+      if (!createData.id && !nonIdTables.includes(tableName)) {
+        createData.id = crypto.randomUUID();
+      }
+
       const keys = [];
       const placeholders = [];
       const params = [];
 
-      for (const [k, v] of Object.entries(data)) {
+      for (const [k, v] of Object.entries(createData)) {
         if (v === undefined) continue;
         keys.push(`\`${k}\``);
         placeholders.push('?');
@@ -298,10 +305,10 @@ function createModelDelegate(modelName, conn = null) {
       const p = conn || pool.getPool();
       await p.execute(sql, params);
 
-      if (data.id) {
-        return this.findUnique({ where: { id: data.id } });
+      if (createData.id) {
+        return this.findUnique({ where: { id: createData.id } });
       }
-      return data;
+      return createData;
     },
 
     async update(args = {}) {
