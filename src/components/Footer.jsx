@@ -29,7 +29,7 @@ export default function Footer() {
               <img
                 src="./logo_transparent.png"
                 alt="ADMS BLAST Logo"
-                className="h-11 w-auto brightness-0 invert object-contain"
+                className="h-11 w-auto object-contain"
               />
             </div>
             <p className="max-w-sm text-sm leading-relaxed text-slate-400">
